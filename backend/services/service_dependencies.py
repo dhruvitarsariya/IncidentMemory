@@ -138,3 +138,101 @@ def find_impacted_services(
                 queue.append((service, path))
 
         return impacted
+
+def find_circular_dependencies(
+    db: Session = None
+) -> list[list[str]]:
+    """
+    Detect circular dependencies using Tarjan's
+    Strongly Connected Components algorithm.
+
+    Returns groups of services that form dependency cycles.
+    """
+
+    with _database_session(db) as session:
+
+        records = (
+            session.query(ServiceDependency)
+            .order_by(ServiceDependency.id)
+            .all()
+        )
+
+        graph = {}
+
+        for record in records:
+            graph.setdefault(record.service, []).append(
+                record.depends_on
+            )
+
+            graph.setdefault(record.depends_on, [])
+
+        index = 0
+        stack = []
+        on_stack = set()
+
+        indices = {}
+        low_links = {}
+
+        circular_groups = []
+
+        def strong_connect(node):
+
+            nonlocal index
+
+            indices[node] = index
+            low_links[node] = index
+
+            index += 1
+
+            stack.append(node)
+            on_stack.add(node)
+
+            for neighbor in graph[node]:
+
+                if neighbor not in indices:
+
+                    strong_connect(neighbor)
+
+                    low_links[node] = min(
+                        low_links[node],
+                        low_links[neighbor]
+                    )
+
+                elif neighbor in on_stack:
+
+                    low_links[node] = min(
+                        low_links[node],
+                        indices[neighbor]
+                    )
+
+            if low_links[node] == indices[node]:
+
+                component = []
+
+                while True:
+
+                    member = stack.pop()
+                    on_stack.remove(member)
+
+                    component.append(member)
+
+                    if member == node:
+                        break
+
+                if len(component) > 1:
+                    circular_groups.append(
+                        sorted(component)
+                    )
+
+                elif node in graph[node]:
+                    circular_groups.append([node])
+
+        for node in sorted(graph):
+
+            if node not in indices:
+                strong_connect(node)
+
+        return sorted(
+            circular_groups,
+            key=lambda group: group[0]
+        )

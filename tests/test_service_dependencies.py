@@ -16,7 +16,9 @@ from backend.services.service_dependencies import (
 from backend.services.dependency_analysis import (
     analyze_service_dependencies
 )
-
+from backend.services.service_dependencies import (
+    find_circular_dependencies
+)
 
 @pytest.fixture
 def db_session(tmp_path):
@@ -193,3 +195,78 @@ def test_unknown_service_has_no_impact(db_session):
     )
 
     assert impacted == []
+
+def test_detect_circular_dependency(db_session):
+
+    db_session.add_all([
+        ServiceDependency(
+            service="cycle-service-a",
+            depends_on="cycle-service-b"
+        ),
+        ServiceDependency(
+            service="cycle-service-b",
+            depends_on="cycle-service-c"
+        ),
+        ServiceDependency(
+            service="cycle-service-c",
+            depends_on="cycle-service-a"
+        )
+    ])
+
+    db_session.commit()
+
+    cycles = find_circular_dependencies(
+        db=db_session
+    )
+
+    assert cycles == [[
+        "cycle-service-a",
+        "cycle-service-b",
+        "cycle-service-c"
+    ]]
+
+
+def test_no_circular_dependency(db_session):
+
+    cycles = find_circular_dependencies(
+        db=db_session
+    )
+
+    assert cycles == []
+
+
+def test_detect_multiple_circular_dependencies(db_session):
+
+    db_session.add_all([
+        ServiceDependency(
+            service="cycle-a",
+            depends_on="cycle-b"
+        ),
+        ServiceDependency(
+            service="cycle-b",
+            depends_on="cycle-a"
+        ),
+        ServiceDependency(
+            service="cycle-x",
+            depends_on="cycle-y"
+        ),
+        ServiceDependency(
+            service="cycle-y",
+            depends_on="cycle-z"
+        ),
+        ServiceDependency(
+            service="cycle-z",
+            depends_on="cycle-x"
+        )
+    ])
+
+    db_session.commit()
+
+    cycles = find_circular_dependencies(
+        db=db_session
+    )
+
+    assert cycles == [
+        ["cycle-a", "cycle-b"],
+        ["cycle-x", "cycle-y", "cycle-z"]
+    ]

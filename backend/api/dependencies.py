@@ -8,6 +8,9 @@ from backend.schemas.service_dependency import (
     ServiceDependencyCreate,
     ServiceDependencyUpdate
 )
+from backend.services.service_dependencies import (
+    find_circular_dependencies
+)
 
 router = APIRouter()
 
@@ -100,7 +103,19 @@ def get_dependencies(
             for item in dependencies
         ]
     }
+@router.get("/dependencies/cycles")
+def get_circular_dependencies(
+    db: Session = Depends(get_db)
+):
+    circular_groups = find_circular_dependencies(
+        db=db
+    )
 
+    return {
+        "status": "ANALYSIS_COMPLETED",
+        "total_cycles": len(circular_groups),
+        "circular_dependencies": circular_groups
+    }
 
 @router.put("/dependencies/{dependency_id}")
 def update_dependency(

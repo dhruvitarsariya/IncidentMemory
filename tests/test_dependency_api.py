@@ -184,3 +184,84 @@ def test_delete_nonexistent_dependency(client):
     response = client.delete("/dependencies/9999")
 
     assert response.status_code == 404
+def test_no_circular_dependencies(client):
+
+    response = client.get("/dependencies/cycles")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["status"] == "ANALYSIS_COMPLETED"
+    assert data["total_cycles"] == 0
+    assert data["circular_dependencies"] == []
+
+
+def test_detect_circular_dependencies(client):
+
+    dependencies = [
+        {
+            "service": "service-a",
+            "depends_on": "service-b"
+        },
+        {
+            "service": "service-b",
+            "depends_on": "service-c"
+        },
+        {
+            "service": "service-c",
+            "depends_on": "service-a"
+        }
+    ]
+
+    for dependency in dependencies:
+        response = client.post(
+            "/dependencies/",
+            json=dependency
+        )
+        assert response.status_code == 201
+
+    response = client.get("/dependencies/cycles")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["total_cycles"] == 1
+
+    assert data["circular_dependencies"] == [[
+        "service-a",
+        "service-b",
+        "service-c"
+    ]]
+
+
+def test_detect_multiple_circular_dependencies(client):
+
+    dependencies = [
+        {"service": "cycle-a", "depends_on": "cycle-b"},
+        {"service": "cycle-b", "depends_on": "cycle-a"},
+        {"service": "cycle-x", "depends_on": "cycle-y"},
+        {"service": "cycle-y", "depends_on": "cycle-z"},
+        {"service": "cycle-z", "depends_on": "cycle-x"}
+    ]
+
+    for dependency in dependencies:
+        response = client.post(
+            "/dependencies/",
+            json=dependency
+        )
+        assert response.status_code == 201
+
+    response = client.get("/dependencies/cycles")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["total_cycles"] == 2
+
+    assert data["circular_dependencies"] == [
+        ["cycle-a", "cycle-b"],
+        ["cycle-x", "cycle-y", "cycle-z"]
+    ]
