@@ -1,5 +1,6 @@
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from datetime import datetime, timezone
 
 from backend.database import Base, engine
@@ -27,7 +28,17 @@ app = FastAPI(
     description="Enterprise Incident Intelligence Platform",
     version="0.1.0"
 )
-
+# Allow the React frontend to communicate with FastAPI
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173"
+    ],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 # Register API routers exactly once
 app.include_router(logs_router)
