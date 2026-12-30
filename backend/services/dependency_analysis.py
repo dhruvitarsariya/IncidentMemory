@@ -1,10 +1,14 @@
+
+from sqlalchemy.orm import Session
+
 from backend.services.service_dependencies import (
     find_dependency_relationships
 )
 
 
 def analyze_service_dependencies(
-    correlation_groups: list[dict]
+    correlation_groups: list[dict],
+    db: Session = None
 ) -> dict:
 
     analyzed_groups = []
@@ -14,7 +18,8 @@ def analyze_service_dependencies(
         services = group.get("services", [])
 
         relationships = find_dependency_relationships(
-            services
+            services=services,
+            db=db
         )
 
         analyzed_groups.append({

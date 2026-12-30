@@ -44,7 +44,8 @@ def rank_root_cause_hypotheses(
     for candidate_service in services:
 
         impacts = find_impacted_services(
-            candidate_service
+            candidate_service,
+            db=db
         )
 
         for impact in impacts:
@@ -62,9 +63,6 @@ def rank_root_cause_hypotheses(
                 affected_service
             ]
 
-            # Find the closest incident pair.
-            # If equally close, prefer the pair where
-            # the candidate incident happened first.
             incident_pairs = [
                 (candidate, affected)
                 for candidate in candidate_incidents
@@ -89,17 +87,13 @@ def rank_root_cause_hypotheses(
                 - candidate_incident.detected_at
             ).total_seconds() / 60
 
-            absolute_time_difference = abs(
-                time_difference
-            )
+            absolute_time_difference = abs(time_difference)
 
-            # 1. Dependency evidence
             if impact["impact_type"] == "DIRECT":
                 dependency_score = 50
             else:
                 dependency_score = 40
 
-            # 2. Temporal order evidence
             if time_difference >= 0:
                 temporal_score = 30
                 temporal_assessment = "SUPPORTING"
@@ -107,7 +101,6 @@ def rank_root_cause_hypotheses(
                 temporal_score = -20
                 temporal_assessment = "CONTRADICTING"
 
-            # 3. Temporal proximity evidence
             proximity_score = 0
 
             if time_difference >= 0:
@@ -132,7 +125,7 @@ def rank_root_cause_hypotheses(
 
             limitations = [
                 "Dependency and timestamp evidence do not prove causation.",
-                "The dependency graph is manually configured."
+                "Dependency relationships are configured in the platform and may be incomplete or outdated."
             ]
 
             if impact["impact_type"] == "INDIRECT":
@@ -187,9 +180,7 @@ def rank_root_cause_hypotheses(
         reverse=True
     )
 
-    for index, hypothesis in enumerate(
-        hypotheses, start=1
-    ):
+    for index, hypothesis in enumerate(hypotheses, start=1):
         hypothesis["rank"] = index
 
     return {

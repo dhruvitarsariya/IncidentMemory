@@ -12,6 +12,7 @@ from backend.main import app
 from backend.database import Base
 from backend.api.correlation import get_db
 from backend.models.incident_model import Incident
+from backend.models.service_dependency_model import ServiceDependency
 
 
 @pytest.fixture
@@ -30,7 +31,32 @@ def test_environment():
         autoflush=False,
         bind=test_engine
     )
+    db = TestingSessionLocal()
 
+    try:
+        db.add_all([
+            ServiceDependency(
+                service="correlation-test-payment-service",
+                depends_on="correlation-test-inventory-service"
+            ),
+            ServiceDependency(
+                service="correlation-test-inventory-service",
+                depends_on="correlation-test-database-service"
+            ),
+            ServiceDependency(
+                service="correlation-test-auth-service",
+                depends_on="correlation-test-identity-provider"
+            ),
+            ServiceDependency(
+                service="correlation-test-notification-service",
+                depends_on="correlation-test-message-broker"
+            )
+        ])
+
+        db.commit()
+
+    finally:
+        db.close()
     def override_get_db():
         db = TestingSessionLocal()
         try:

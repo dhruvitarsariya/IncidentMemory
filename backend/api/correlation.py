@@ -15,28 +15,23 @@ from backend.services.service_dependencies import (
 from backend.services.investigation_service import (
     investigate_incidents
 )
+
 router = APIRouter()
 
 
-# Database session dependency
 def get_db():
-
     db = SessionLocal()
-
     try:
         yield db
-
     finally:
         db.close()
 
 
-# Find temporally related incidents
 @router.get("/correlation/analyze")
 def analyze_incident_correlation(
     time_window_minutes: int = 15,
     db: Session = Depends(get_db)
 ):
-
     if time_window_minutes <= 0:
         raise HTTPException(
             status_code=400,
@@ -47,27 +42,27 @@ def analyze_incident_correlation(
         db=db,
         time_window_minutes=time_window_minutes
     )
+
+
 @router.get("/correlation/dependencies")
 def analyze_dependencies(
     time_window_minutes: int = 15,
     db: Session = Depends(get_db)
 ):
-
     if time_window_minutes <= 0:
         raise HTTPException(
             status_code=400,
             detail="Time window must be greater than zero."
         )
 
-    # First, identify temporally correlated incidents.
     correlation_result = correlate_incidents(
         db=db,
         time_window_minutes=time_window_minutes
     )
 
-    # Then, analyze service dependencies within those groups.
     dependency_result = analyze_service_dependencies(
-        correlation_result.get("correlation_groups", [])
+        correlation_result.get("correlation_groups", []),
+        db=db
     )
 
     return {
@@ -75,11 +70,16 @@ def analyze_dependencies(
         "temporal_correlation": correlation_result,
         "dependency_analysis": dependency_result
     }
-@router.get("/services/{service_name}/impact")
-def analyze_service_impact(service_name: str):
 
+
+@router.get("/services/{service_name}/impact")
+def analyze_service_impact(
+    service_name: str,
+    db: Session = Depends(get_db)
+):
     impacted_services = find_impacted_services(
-        service_name
+        service_name,
+        db=db
     )
 
     return {
@@ -88,12 +88,13 @@ def analyze_service_impact(service_name: str):
         "total_impacted_services": len(impacted_services),
         "impacted_services": impacted_services
     }
+
+
 @router.get("/investigation/analyze")
 def run_investigation(
     time_window_minutes: int = 15,
     db: Session = Depends(get_db)
 ):
-
     if time_window_minutes <= 0:
         raise HTTPException(
             status_code=400,

@@ -1,16 +1,78 @@
+
+import pytest
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from backend.database import Base
+from backend.models.service_dependency_model import ServiceDependency
+
 from backend.services.service_dependencies import (
     get_service_dependencies,
     find_dependency_relationships,
     find_impacted_services
 )
+
 from backend.services.dependency_analysis import (
     analyze_service_dependencies
 )
 
 
-def test_get_service_dependencies():
+@pytest.fixture
+def db_session(tmp_path):
+
+    database_file = tmp_path / "service_dependencies_test.db"
+
+    test_engine = create_engine(
+        f"sqlite:///{database_file.as_posix()}",
+        connect_args={"check_same_thread": False}
+    )
+
+    Base.metadata.create_all(bind=test_engine)
+
+    TestingSessionLocal = sessionmaker(
+        autocommit=False,
+        autoflush=False,
+        bind=test_engine
+    )
+
+    db = TestingSessionLocal()
+
+    try:
+        db.add_all([
+            ServiceDependency(
+                service="correlation-test-payment-service",
+                depends_on="correlation-test-inventory-service"
+            ),
+            ServiceDependency(
+                service="correlation-test-inventory-service",
+                depends_on="correlation-test-database-service"
+            ),
+            ServiceDependency(
+                service="correlation-test-auth-service",
+                depends_on="correlation-test-identity-provider"
+            ),
+            ServiceDependency(
+                service="correlation-test-notification-service",
+                depends_on="correlation-test-message-broker"
+            )
+        ])
+
+        db.commit()
+
+        yield db
+
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=test_engine)
+        test_engine.dispose()
+
+
+def test_get_service_dependencies(db_session):
+
     dependencies = get_service_dependencies(
-        "correlation-test-payment-service"
+        "correlation-test-payment-service",
+        db=db_session
     )
 
     assert dependencies == [
@@ -18,14 +80,18 @@ def test_get_service_dependencies():
     ]
 
 
-def test_find_direct_dependency_relationship():
+def test_find_direct_dependency_relationship(db_session):
+
     services = [
         "correlation-test-payment-service",
         "correlation-test-inventory-service",
         "correlation-test-auth-service"
     ]
 
-    relationships = find_dependency_relationships(services)
+    relationships = find_dependency_relationships(
+        services,
+        db=db_session
+    )
 
     assert len(relationships) == 1
 
@@ -38,26 +104,33 @@ def test_find_direct_dependency_relationship():
     )
 
 
-def test_no_dependency_relationship():
+def test_no_dependency_relationship(db_session):
+
     services = [
         "correlation-test-payment-service",
         "correlation-test-auth-service"
     ]
 
-    relationships = find_dependency_relationships(services)
+    relationships = find_dependency_relationships(
+        services,
+        db=db_session
+    )
 
     assert relationships == []
 
 
-def test_unknown_service_returns_empty_dependencies():
+def test_unknown_service_returns_empty_dependencies(db_session):
+
     dependencies = get_service_dependencies(
-        "unknown-service"
+        "unknown-service",
+        db=db_session
     )
 
     assert dependencies == []
 
 
-def test_dependency_analysis_summary():
+def test_dependency_analysis_summary(db_session):
+
     correlation_groups = [
         {
             "incident_ids": [2, 3, 4],
@@ -69,19 +142,21 @@ def test_dependency_analysis_summary():
         }
     ]
 
-    result = analyze_service_dependencies(correlation_groups)
+    result = analyze_service_dependencies(
+        correlation_groups,
+        db=db_session
+    )
 
     assert result["status"] == "ANALYSIS_COMPLETED"
     assert result["total_groups_analyzed"] == 1
     assert result["groups_with_dependency_evidence"] == 1
-    from backend.services.service_dependencies import (
-    find_impacted_services
-)
 
 
-def test_direct_service_impact():
+def test_direct_service_impact(db_session):
+
     impacted = find_impacted_services(
-        "correlation-test-inventory-service"
+        "correlation-test-inventory-service",
+        db=db_session
     )
 
     assert len(impacted) == 1
@@ -93,9 +168,11 @@ def test_direct_service_impact():
     assert impacted[0]["impact_type"] == "DIRECT"
 
 
-def test_indirect_service_impact():
+def test_indirect_service_impact(db_session):
+
     impacted = find_impacted_services(
-        "correlation-test-database-service"
+        "correlation-test-database-service",
+        db=db_session
     )
 
     assert len(impacted) == 2
@@ -108,9 +185,11 @@ def test_indirect_service_impact():
     assert "correlation-test-payment-service" in services
 
 
-def test_unknown_service_has_no_impact():
+def test_unknown_service_has_no_impact(db_session):
+
     impacted = find_impacted_services(
-        "unknown-service"
+        "unknown-service",
+        db=db_session
     )
 
     assert impacted == []

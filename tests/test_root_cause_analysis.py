@@ -7,6 +7,7 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.database import Base
 from backend.models.incident_model import Incident
+from backend.models.service_dependency_model import ServiceDependency
 from backend.services.root_cause_analysis import (
     rank_root_cause_hypotheses
 )
@@ -31,7 +32,26 @@ def db_session(tmp_path):
     )
 
     db = TestingSessionLocal()
+    db.add_all([
+        ServiceDependency(
+            service="correlation-test-payment-service",
+            depends_on="correlation-test-inventory-service"
+        ),
+        ServiceDependency(
+            service="correlation-test-inventory-service",
+            depends_on="correlation-test-database-service"
+        ),
+        ServiceDependency(
+            service="correlation-test-auth-service",
+            depends_on="correlation-test-identity-provider"
+        ),
+        ServiceDependency(
+            service="correlation-test-notification-service",
+            depends_on="correlation-test-message-broker"
+        )
+    ])
 
+    db.commit()
     try:
         yield db
     finally:

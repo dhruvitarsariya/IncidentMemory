@@ -1,24 +1,40 @@
+
 from fastapi import FastAPI
 from datetime import datetime, timezone
 
-from backend.api.logs import router as logs_router
 from backend.database import Base, engine
+
+# Import models before creating database tables
 from backend.models import log_model
 from backend.models import incident_model
+from backend.models import service_dependency_model
+
+# Import API routers
+from backend.api.logs import router as logs_router
+from backend.api.analysis import router as analysis_router
 from backend.api.incidents import router as incidents_router
 from backend.api.correlation import router as correlation_router
+from backend.api.dependencies import router as dependencies_router
+
+
 # Create database tables
 Base.metadata.create_all(bind=engine)
 
-# Create the FastAPI application
+
+# Create FastAPI application
 app = FastAPI(
     title="IncidentMemory API",
     description="Enterprise Incident Intelligence Platform",
     version="0.1.0"
 )
 
-# Connect the log ingestion API
+
+# Register API routers exactly once
 app.include_router(logs_router)
+app.include_router(analysis_router)
+app.include_router(incidents_router)
+app.include_router(correlation_router)
+app.include_router(dependencies_router)
 
 
 # Home route
@@ -39,12 +55,3 @@ def health_check():
         "service": "IncidentMemory API",
         "timestamp": datetime.now(timezone.utc).isoformat()
     }
-from backend.api.analysis import router as analysis_router
-app.include_router(analysis_router)
-app.include_router(logs_router)
-app.include_router(analysis_router)
-app.include_router(incidents_router)
-app.include_router(logs_router)
-app.include_router(analysis_router)
-app.include_router(incidents_router)
-app.include_router(correlation_router)
