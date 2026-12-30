@@ -19,6 +19,9 @@ from backend.services.dependency_analysis import (
 from backend.services.service_dependencies import (
     find_circular_dependencies
 )
+from backend.services.dependency_graph import (
+    build_dependency_graph
+)
 
 @pytest.fixture
 def db_session(tmp_path):
@@ -270,3 +273,56 @@ def test_detect_multiple_circular_dependencies(db_session):
         ["cycle-a", "cycle-b"],
         ["cycle-x", "cycle-y", "cycle-z"]
     ]
+def test_build_dependency_graph(db_session):
+
+    graph = build_dependency_graph(
+        db=db_session
+    )
+
+    assert graph["total_nodes"] == 7
+    assert graph["total_edges"] == 4
+
+    assert {
+        "id": "correlation-test-payment-service",
+        "label": "correlation-test-payment-service"
+    } in graph["nodes"]
+
+    assert {
+        "source": "correlation-test-payment-service",
+        "target": "correlation-test-inventory-service"
+    } in graph["edges"]
+
+
+def test_empty_dependency_graph(db_session):
+
+    db_session.query(ServiceDependency).delete()
+    db_session.commit()
+
+    graph = build_dependency_graph(
+        db=db_session
+    )
+
+    assert graph["total_nodes"] == 0
+    assert graph["total_edges"] == 0
+    assert graph["nodes"] == []
+    assert graph["edges"] == []
+
+
+def test_dependency_graph_contains_all_services(db_session):
+
+    graph = build_dependency_graph(
+        db=db_session
+    )
+
+    node_ids = {
+        node["id"]
+        for node in graph["nodes"]
+    }
+
+    assert "correlation-test-payment-service" in node_ids
+    assert "correlation-test-inventory-service" in node_ids
+    assert "correlation-test-database-service" in node_ids
+    assert "correlation-test-auth-service" in node_ids
+    assert "correlation-test-identity-provider" in node_ids
+    assert "correlation-test-notification-service" in node_ids
+    assert "correlation-test-message-broker" in node_ids

@@ -265,3 +265,61 @@ def test_detect_multiple_circular_dependencies(client):
         ["cycle-a", "cycle-b"],
         ["cycle-x", "cycle-y", "cycle-z"]
     ]
+
+def test_dependency_graph(client):
+
+    dependencies = [
+        {
+            "service": "payment-service",
+            "depends_on": "inventory-service"
+        },
+        {
+            "service": "inventory-service",
+            "depends_on": "database-service"
+        },
+        {
+            "service": "auth-service",
+            "depends_on": "identity-provider"
+        },
+        {
+            "service": "notification-service",
+            "depends_on": "message-broker"
+        }
+    ]
+
+    for dependency in dependencies:
+        response = client.post(
+            "/dependencies/",
+            json=dependency
+        )
+        assert response.status_code == 201
+
+    response = client.get("/dependencies/graph")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["status"] == "GRAPH_GENERATED"
+    assert data["graph"]["total_nodes"] == 7
+    assert data["graph"]["total_edges"] == 4
+
+    assert {
+        "source": "payment-service",
+        "target": "inventory-service"
+    } in data["graph"]["edges"]
+
+
+def test_empty_dependency_graph(client):
+
+    response = client.get("/dependencies/graph")
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["status"] == "GRAPH_GENERATED"
+    assert data["graph"]["total_nodes"] == 0
+    assert data["graph"]["total_edges"] == 0
+    assert data["graph"]["nodes"] == []
+    assert data["graph"]["edges"] == []
