@@ -1,0 +1,248 @@
+
+import pytest
+
+from datetime import datetime
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from backend.database import Base
+from backend.models.incident_model import Incident
+from backend.services.root_cause_analysis import (
+    rank_root_cause_hypotheses
+)
+
+
+@pytest.fixture
+def db_session(tmp_path):
+
+    database_file = tmp_path / "root_cause_test.db"
+
+    engine = create_engine(
+        f"sqlite:///{database_file.as_posix()}",
+        connect_args={"check_same_thread": False}
+    )
+
+    Base.metadata.create_all(bind=engine)
+
+    TestingSessionLocal = sessionmaker(
+        autocommit=False,
+        autoflush=False,
+        bind=engine
+    )
+
+    db = TestingSessionLocal()
+
+    try:
+        yield db
+    finally:
+        db.close()
+        Base.metadata.drop_all(bind=engine)
+        engine.dispose()
+
+
+def add_incident(
+    db,
+    service,
+    anomaly_type,
+    timestamp
+):
+
+    incident = Incident(
+        title=f"Test incident - {service}",
+        service=service,
+        severity="HIGH",
+        anomaly_type=anomaly_type,
+        description="Automated root cause test",
+        detected_at=datetime.strptime(
+            timestamp,
+            "%Y-%m-%d %H:%M:%S"
+        ),
+        status="OPEN"
+    )
+
+    db.add(incident)
+    db.commit()
+    db.refresh(incident)
+
+    return incident
+
+
+def analyze_pair(db, candidate, affected):
+
+    result = rank_root_cause_hypotheses(
+        db=db,
+        correlation_group={
+            "incident_ids": [
+                candidate.id,
+                affected.id
+            ]
+        }
+    )
+
+    return result
+
+
+def test_direct_dependency_supporting_timeline(db_session):
+
+    inventory = add_incident(
+        db_session,
+        "correlation-test-inventory-service",
+        "DATABASE_TIMEOUT",
+        "2026-12-29 09:55:00"
+    )
+
+    payment = add_incident(
+        db_session,
+        "correlation-test-payment-service",
+        "PAYMENT_FAILURE",
+        "2026-12-29 10:00:00"
+    )
+
+    result = analyze_pair(
+        db_session,
+        inventory,
+        payment
+    )
+
+    hypothesis = result["hypotheses"][0]
+
+    assert hypothesis["dependency_type"] == "DIRECT"
+    assert hypothesis["temporal_assessment"] == "SUPPORTING"
+    assert hypothesis["candidate_score"] == 100
+
+
+def test_direct_dependency_contradicting_timeline(db_session):
+
+    inventory = add_incident(
+        db_session,
+        "correlation-test-inventory-service",
+        "DATABASE_TIMEOUT",
+        "2026-12-29 10:05:00"
+    )
+
+    payment = add_incident(
+        db_session,
+        "correlation-test-payment-service",
+        "PAYMENT_FAILURE",
+        "2026-12-29 10:00:00"
+    )
+
+    result = analyze_pair(
+        db_session,
+        inventory,
+        payment
+    )
+
+    hypothesis = result["hypotheses"][0]
+
+    assert hypothesis["temporal_assessment"] == "CONTRADICTING"
+    assert hypothesis["candidate_score"] == 30
+
+
+def test_indirect_dependency_supporting_timeline(db_session):
+
+    database = add_incident(
+        db_session,
+        "correlation-test-database-service",
+        "DATABASE_FAILURE",
+        "2026-12-29 09:55:00"
+    )
+
+    payment = add_incident(
+        db_session,
+        "correlation-test-payment-service",
+        "PAYMENT_FAILURE",
+        "2026-12-29 10:00:00"
+    )
+
+    result = analyze_pair(
+        db_session,
+        database,
+        payment
+    )
+
+    matching = [
+        item for item in result["hypotheses"]
+        if item["affected_service"]
+        == "correlation-test-payment-service"
+    ]
+
+    assert len(matching) == 1
+
+    hypothesis = matching[0]
+
+    assert hypothesis["dependency_type"] == "INDIRECT"
+    assert hypothesis["temporal_assessment"] == "SUPPORTING"
+    assert hypothesis["candidate_score"] == 90
+
+
+def test_incidents_more_than_15_minutes_apart(db_session):
+
+    inventory = add_incident(
+        db_session,
+        "correlation-test-inventory-service",
+        "DATABASE_TIMEOUT",
+        "2026-12-29 09:40:00"
+    )
+
+    payment = add_incident(
+        db_session,
+        "correlation-test-payment-service",
+        "PAYMENT_FAILURE",
+        "2026-12-29 10:00:00"
+    )
+
+    result = analyze_pair(
+        db_session,
+        inventory,
+        payment
+    )
+
+    hypothesis = result["hypotheses"][0]
+
+    assert hypothesis["time_difference_minutes"] == 20
+    assert hypothesis["temporal_assessment"] == "SUPPORTING"
+    assert hypothesis["scoring_breakdown"]["proximity_score"] == 0
+    assert hypothesis["candidate_score"] == 80
+
+
+def test_multiple_incidents_select_closest_pair(db_session):
+
+    inventory_first = add_incident(
+        db_session,
+        "correlation-test-inventory-service",
+        "DATABASE_TIMEOUT",
+        "2026-12-29 09:50:00"
+    )
+
+    inventory_second = add_incident(
+        db_session,
+        "correlation-test-inventory-service",
+        "DATABASE_FAILURE",
+        "2026-12-29 10:05:00"
+    )
+
+    payment = add_incident(
+        db_session,
+        "correlation-test-payment-service",
+        "PAYMENT_FAILURE",
+        "2026-12-29 10:00:00"
+    )
+
+    result = rank_root_cause_hypotheses(
+        db=db_session,
+        correlation_group={
+            "incident_ids": [
+                inventory_first.id,
+                inventory_second.id,
+                payment.id
+            ]
+        }
+    )
+
+    hypothesis = result["hypotheses"][0]
+
+    assert hypothesis["candidate_incident_id"] == inventory_second.id
+    assert hypothesis["affected_incident_id"] == payment.id
+    assert hypothesis["time_difference_minutes"] == -5
+    assert hypothesis["candidate_score"] == 30
