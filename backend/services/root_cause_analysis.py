@@ -68,7 +68,6 @@ def rank_root_cause_hypotheses(
                 for candidate in candidate_incidents
                 for affected in affected_incidents
             ]
-
             candidate_incident, affected_incident = min(
                 incident_pairs,
                 key=lambda pair: (
@@ -78,7 +77,10 @@ def rank_root_cause_hypotheses(
                             - pair[0].detected_at
                         ).total_seconds()
                     ),
-                    0 if pair[1].detected_at >= pair[0].detected_at else 1
+                    0 if pair[1].detected_at >= pair[0].detected_at else 1,
+                    pair[0].detected_at,
+                    pair[0].id,
+                    pair[1].id
                 )
             )
 
@@ -194,12 +196,15 @@ def rank_root_cause_hypotheses(
                 "supporting_evidence": supporting_evidence,
                 "limitations": limitations
             })
-
-    hypotheses.sort(
-        key=lambda item: item["candidate_score"],
-        reverse=True
+        hypotheses.sort(
+        key=lambda item: (
+            -item["candidate_score"],
+            item["candidate_service"],
+            item["affected_service"],
+            item["candidate_incident_id"],
+            item["affected_incident_id"]
+        )
     )
-
     for index, hypothesis in enumerate(hypotheses, start=1):
         hypothesis["rank"] = index
 

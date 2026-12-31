@@ -295,3 +295,86 @@ def test_simultaneous_incidents_do_not_support_causation(db_session):
     assert hypothesis["scoring_breakdown"]["temporal_score"] == 0
     assert hypothesis["scoring_breakdown"]["proximity_score"] == 0
     assert hypothesis["candidate_score"] == 50
+
+def test_equal_distance_candidates_use_earlier_incident(db_session):
+
+    inventory_earlier = add_incident(
+        db_session,
+        "correlation-test-inventory-service",
+        "DATABASE_TIMEOUT",
+        "2026-12-29 09:55:00"
+    )
+
+    inventory_later = add_incident(
+        db_session,
+        "correlation-test-inventory-service",
+        "DATABASE_FAILURE",
+        "2026-12-29 10:05:00"
+    )
+
+    payment = add_incident(
+        db_session,
+        "correlation-test-payment-service",
+        "PAYMENT_FAILURE",
+        "2026-12-29 10:00:00"
+    )
+
+    result = rank_root_cause_hypotheses(
+        db=db_session,
+        correlation_group={
+            "incident_ids": [
+                inventory_later.id,
+                payment.id,
+                inventory_earlier.id
+            ]
+        }
+    )
+
+    hypothesis = result["hypotheses"][0]
+
+    assert hypothesis["candidate_incident_id"] == inventory_earlier.id
+    assert hypothesis["affected_incident_id"] == payment.id
+    assert hypothesis["time_difference_minutes"] == 5
+
+
+def test_equal_timestamp_candidates_use_lower_incident_id(db_session):
+
+    inventory_first = add_incident(
+        db_session,
+        "correlation-test-inventory-service",
+        "DATABASE_TIMEOUT",
+        "2026-12-29 10:00:00"
+    )
+
+    inventory_second = add_incident(
+        db_session,
+        "correlation-test-inventory-service",
+        "DATABASE_FAILURE",
+        "2026-12-29 10:00:00"
+    )
+
+    payment = add_incident(
+        db_session,
+        "correlation-test-payment-service",
+        "PAYMENT_FAILURE",
+        "2026-12-29 10:00:00"
+    )
+
+    assert inventory_first.id < inventory_second.id
+
+    result = rank_root_cause_hypotheses(
+        db=db_session,
+        correlation_group={
+            "incident_ids": [
+                inventory_second.id,
+                payment.id,
+                inventory_first.id
+            ]
+        }
+    )
+
+    hypothesis = result["hypotheses"][0]
+
+    assert hypothesis["candidate_incident_id"] == inventory_first.id
+    assert hypothesis["affected_incident_id"] == payment.id
+    assert hypothesis["time_difference_minutes"] == 0
