@@ -61,9 +61,15 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
+}
+
+.connection-status.connected .status-dot {
   background: #22c55e;
 }
 
+.connection-status.disconnected .status-dot {
+  background: #ef4444;
+}
 .dashboard {
   max-width: 1500px;
   margin: auto;
@@ -177,11 +183,17 @@
 }
 
 .live-label {
-  color: #4ade80;
   font-size: 11px;
   white-space: nowrap;
 }
 
+.live-label.connected {
+  color: #4ade80;
+}
+
+.live-label.disconnected {
+  color: #f87171;
+}
 .graph-legend {
   display: flex;
   gap: 22px;

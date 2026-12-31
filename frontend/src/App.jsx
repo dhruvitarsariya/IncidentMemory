@@ -1,5 +1,5 @@
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import DependencyGraph from './components/DependencyGraph'
 import IncidentExplorer from './components/IncidentExplorer'
 import CorrelationTimeline from './components/CorrelationTimeline'
@@ -16,9 +16,11 @@ function App() {
   const [impactError, setImpactError] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
+  const [backendConnected, setBackendConnected] = useState(false)
   const [investigation, setInvestigation] = useState(null)
 const [investigationLoading, setInvestigationLoading] = useState(true)
 const [investigationError, setInvestigationError] = useState(null)
+const serviceRequestId = useRef(0)
 
   // Load infrastructure graph.
   useEffect(() => {
@@ -35,14 +37,16 @@ const [investigationError, setInvestigationError] = useState(null)
 
         const data = await response.json()
 
-        if (!data.graph) {
-          throw new Error('Graph data is missing from the API response')
-        }
+if (!data.graph) {
+  throw new Error('Graph data is missing from the API response')
+}
 
-        setGraph(data.graph)
-      } catch (err) {
-        setError(err.message)
-      } finally {
+setGraph(data.graph)
+setBackendConnected(true)
+     } catch (err) {
+  setBackendConnected(false)
+  setError(err.message)
+} finally {
         setLoading(false)
       }
     }
@@ -83,6 +87,9 @@ useEffect(() => {
   const fetchServiceInvestigation = useCallback(async (serviceName) => {
     if (!serviceName) return
 
+    // Give this request a unique ID.
+    const requestId = ++serviceRequestId.current
+
     try {
       setImpactLoading(true)
       setImpactError(null)
@@ -111,14 +118,25 @@ useEffect(() => {
       const dependencyData = await dependencyResponse.json()
       const impactData = await impactResponse.json()
 
+      // Ignore results from an older request.
+      if (requestId !== serviceRequestId.current) return
+
       setDependencies(dependencyData.dependencies || [])
       setImpact(impactData.impacted_services || [])
+
     } catch (err) {
-      setImpactError(err.message)
+      // Only the latest request can update the error.
+      if (requestId === serviceRequestId.current) {
+        setImpactError(err.message)
+      }
     } finally {
-      setImpactLoading(false)
+      // Only the latest request can stop the loading indicator.
+      if (requestId === serviceRequestId.current) {
+        setImpactLoading(false)
+      }
     }
   }, [])
+
 
   const handleNodeSelect = useCallback((node) => {
     setSelectedNode(node)
@@ -150,10 +168,10 @@ useEffect(() => {
           </div>
         </div>
 
-        <div className="connection-status">
-          <span className="status-dot"></span>
-          Backend connection
-        </div>
+        <div className={`connection-status ${backendConnected ? 'connected' : 'disconnected'}`}>
+  <span className="status-dot"></span>
+  {backendConnected ? 'Backend Connected' : 'Backend Disconnected'}
+</div>
       </header>
 
       <section className="dashboard">
@@ -214,7 +232,9 @@ useEffect(() => {
                     <p>Click a node to investigate its dependencies and impact.</p>
                   </div>
 
-                  <span className="live-label">● Connected</span>
+                  <span className={`live-label ${backendConnected ? 'connected' : 'disconnected'}`}>
+  {backendConnected ? 'Connected' : 'Disconnected'}
+</span>
                 </div>
 
                 <DependencyGraph
