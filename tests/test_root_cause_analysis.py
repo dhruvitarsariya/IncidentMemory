@@ -266,3 +266,32 @@ def test_multiple_incidents_select_closest_pair(db_session):
     assert hypothesis["affected_incident_id"] == payment.id
     assert hypothesis["time_difference_minutes"] == -5
     assert hypothesis["candidate_score"] == 30
+
+def test_simultaneous_incidents_do_not_support_causation(db_session):
+
+    inventory = add_incident(
+        db_session,
+        "correlation-test-inventory-service",
+        "DATABASE_TIMEOUT",
+        "2026-12-29 10:00:00"
+    )
+
+    payment = add_incident(
+        db_session,
+        "correlation-test-payment-service",
+        "PAYMENT_FAILURE",
+        "2026-12-29 10:00:00"
+    )
+
+    result = analyze_pair(
+        db_session,
+        inventory,
+        payment
+    )
+
+    hypothesis = result["hypotheses"][0]
+
+    assert hypothesis["temporal_assessment"] == "SIMULTANEOUS"
+    assert hypothesis["scoring_breakdown"]["temporal_score"] == 0
+    assert hypothesis["scoring_breakdown"]["proximity_score"] == 0
+    assert hypothesis["candidate_score"] == 50

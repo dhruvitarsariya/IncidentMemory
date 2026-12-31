@@ -94,20 +94,29 @@ def rank_root_cause_hypotheses(
             else:
                 dependency_score = 40
 
-            if time_difference >= 0:
+
+
+            if time_difference > 0:
                 temporal_score = 30
                 temporal_assessment = "SUPPORTING"
-            else:
+
+            elif time_difference < 0:
                 temporal_score = -20
                 temporal_assessment = "CONTRADICTING"
 
+            else:
+                temporal_score = 0
+                temporal_assessment = "SIMULTANEOUS"
+
             proximity_score = 0
 
-            if time_difference >= 0:
+            if temporal_assessment == "SUPPORTING":
                 if absolute_time_difference <= 5:
                     proximity_score = 20
                 elif absolute_time_difference <= 15:
                     proximity_score = 10
+
+
 
             final_score = max(
                 0,
@@ -134,16 +143,27 @@ def rank_root_cause_hypotheses(
                     "an indirect dependency path."
                 )
 
+
+
             if temporal_assessment == "SUPPORTING":
                 supporting_evidence.append(
                     "The candidate incident was detected "
                     "before the affected service incident."
                 )
-            else:
+
+            elif temporal_assessment == "CONTRADICTING":
                 limitations.append(
                     "The candidate incident was detected "
                     "after the affected service incident."
                 )
+
+            else:
+                limitations.append(
+                    "Both incidents have identical detection timestamps, "
+                    "so their temporal order cannot be established."
+                )
+
+
 
             if absolute_time_difference > 15:
                 limitations.append(
