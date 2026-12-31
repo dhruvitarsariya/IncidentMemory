@@ -1,6 +1,8 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import DependencyGraph from './components/DependencyGraph'
+import IncidentExplorer from './components/IncidentExplorer'
+import CorrelationTimeline from './components/CorrelationTimeline'
 import './App.css'
 
 const API_URL = 'http://127.0.0.1:8000'
@@ -673,7 +675,11 @@ useEffect(() => {
 </section>
           </>
         )}
-      </section>
+            </section>
+
+            <IncidentExplorer />
+
+      <CorrelationTimeline />
     </main>
   )
 }
