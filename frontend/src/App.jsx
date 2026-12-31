@@ -14,6 +14,9 @@ function App() {
   const [impactError, setImpactError] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
+  const [investigation, setInvestigation] = useState(null)
+const [investigationLoading, setInvestigationLoading] = useState(true)
+const [investigationError, setInvestigationError] = useState(null)
 
   // Load infrastructure graph.
   useEffect(() => {
@@ -44,6 +47,35 @@ function App() {
 
     fetchGraph()
   }, [])
+  // Load incident correlation and root-cause investigation.
+const fetchRootCauseInvestigation = useCallback(async () => {
+  try {
+    setInvestigationLoading(true)
+    setInvestigationError(null)
+
+    const response = await fetch(
+      `${API_URL}/investigation/analyze`
+    )
+
+    if (!response.ok) {
+      throw new Error(
+        `Investigation API failed: ${response.status}`
+      )
+    }
+
+    const data = await response.json()
+
+    setInvestigation(data)
+  } catch (err) {
+    setInvestigationError(err.message)
+  } finally {
+    setInvestigationLoading(false)
+  }
+}, [])
+
+useEffect(() => {
+  fetchRootCauseInvestigation()
+}, [fetchRootCauseInvestigation])
 
   // Load dependency and impact information for the selected service.
   const fetchServiceInvestigation = useCallback(async (serviceName) => {
@@ -364,6 +396,281 @@ function App() {
                 )}
               </aside>
             </section>
+            <section className="root-cause-section">
+  <div className="root-cause-header">
+    <div>
+      <p className="eyebrow">INCIDENT INTELLIGENCE</p>
+      <h2>Root Cause Investigation</h2>
+      <p className="subtitle">
+        Correlate incidents, examine evidence and investigate possible causes.
+      </p>
+    </div>
+
+    <button
+      className="refresh-button"
+      type="button"
+      disabled={investigationLoading}
+      onClick={fetchRootCauseInvestigation}
+    >
+      {investigationLoading ? 'Analyzing...' : 'Refresh Investigation'}
+    </button>
+  </div>
+
+  {investigationLoading && (
+    <div className="message-panel">
+      Analyzing incidents and evaluating root-cause hypotheses...
+    </div>
+  )}
+
+  {investigationError && (
+    <div className="error-panel">
+      <h3>Investigation unavailable</h3>
+      <p>{investigationError}</p>
+      <button
+        className="refresh-button"
+        type="button"
+        onClick={fetchRootCauseInvestigation}
+      >
+        Retry investigation
+      </button>
+    </div>
+  )}
+
+  {!investigationLoading && !investigationError && investigation && (
+    <>
+      <div className="root-cause-stats">
+        <div className="stat-card">
+          <span>Incidents Analyzed</span>
+          <strong>{investigation.total_incidents_analyzed}</strong>
+        </div>
+
+        <div className="stat-card">
+          <span>Correlation Groups</span>
+          <strong>{investigation.correlation_groups_found}</strong>
+        </div>
+
+        <div className="stat-card">
+          <span>Groups With Dependency Evidence</span>
+          <strong>{investigation.groups_with_dependency_evidence}</strong>
+        </div>
+
+        <div className="stat-card">
+          <span>Root Cause Hypotheses</span>
+          <strong>{investigation.total_root_cause_hypotheses}</strong>
+        </div>
+      </div>
+
+      <div className="investigation-status">
+        <span
+          className={
+            investigation.root_cause_confirmed
+              ? 'status-indicator confirmed'
+              : 'status-indicator unconfirmed'
+          }
+        ></span>
+
+        <div>
+          <strong>
+            {investigation.root_cause_confirmed
+              ? 'Root cause confirmed'
+              : 'Root cause not confirmed'}
+          </strong>
+          <p>
+            {investigation.status}
+          </p>
+        </div>
+      </div>
+
+      <div className="hypotheses-container">
+        <div className="section-subheading">
+          <h3>Ranked Root Cause Hypotheses</h3>
+          <span>
+            {investigation.root_cause_hypotheses?.length || 0} candidates
+          </span>
+        </div>
+
+        {!investigation.root_cause_hypotheses?.length ? (
+          <p className="no-data">
+            No root-cause hypotheses were generated.
+          </p>
+        ) : (
+          investigation.root_cause_hypotheses.map((hypothesis) => (
+            <article
+              className="hypothesis-card"
+              key={`${hypothesis.candidate_incident_id}-${hypothesis.affected_incident_id}`}
+            >
+              <div className="hypothesis-top">
+                <div>
+                  <span className="rank-label">
+                    RANK #{hypothesis.rank}
+                  </span>
+                  <h3>{hypothesis.candidate_service}</h3>
+                  <p className="candidate-type">
+                    Candidate incident: {hypothesis.candidate_incident_type}
+                  </p>
+                </div>
+
+                <div className="score-container">
+                  <strong>{hypothesis.candidate_score}</strong>
+                  <span>Heuristic score</span>
+                </div>
+              </div>
+
+              <div className="hypothesis-relationship">
+                <div>
+                  <span className="detail-label">POTENTIAL CAUSE</span>
+                  <strong>{hypothesis.candidate_service}</strong>
+                  <span>Incident #{hypothesis.candidate_incident_id}</span>
+                </div>
+
+                <div className="relationship-arrow">→</div>
+
+                <div>
+                  <span className="detail-label">AFFECTED SERVICE</span>
+                  <strong>{hypothesis.affected_service}</strong>
+                  <span>Incident #{hypothesis.affected_incident_id}</span>
+                </div>
+              </div>
+
+              <div className="hypothesis-metadata">
+                <div>
+                  <span>Dependency</span>
+                  <strong>{hypothesis.dependency_type}</strong>
+                </div>
+
+                <div>
+                  <span>Temporal assessment</span>
+                  <strong>{hypothesis.temporal_assessment}</strong>
+                </div>
+
+                <div>
+                  <span>Time difference</span>
+                  <strong>{hypothesis.time_difference_minutes} minutes</strong>
+                </div>
+              </div>
+
+              <div className="score-breakdown">
+                <h4>Scoring Breakdown</h4>
+
+                {Object.entries(hypothesis.scoring_breakdown || {}).map(
+                  ([name, score]) => (
+                    <div className="score-row" key={name}>
+                      <div className="score-row-label">
+                        <span>
+                          {name.replace('_score', '').replace('_', ' ')}
+                        </span>
+                        <strong>{score}</strong>
+                      </div>
+
+                      <div className="score-track">
+                        <div
+                          className="score-fill"
+                          style={{
+                            width: `${Math.min(
+                              Math.max(Number(score) || 0, 0),
+                              100
+                            )}%`,
+                          }}
+                        ></div>
+                      </div>
+                    </div>
+                  )
+                )}
+              </div>
+
+              <div className="hypothesis-path">
+                <h4>Dependency Path</h4>
+                <div>
+                  {(hypothesis.dependency_path || []).map(
+                    (service, index) => (
+                      <span key={`${service}-${index}`}>
+                        {index > 0 && (
+                          <span className="path-arrow"> → </span>
+                        )}
+                        {service}
+                      </span>
+                    )
+                  )}
+                </div>
+              </div>
+
+              <div className="evidence-section">
+                <h4>Supporting Evidence</h4>
+                <ul>
+                  {(hypothesis.supporting_evidence || []).map(
+                    (evidence, index) => (
+                      <li key={index}>{evidence}</li>
+                    )
+                  )}
+                </ul>
+              </div>
+
+              <div className="limitations-section">
+                <h4>Investigation Limitations</h4>
+                <ul>
+                  {(hypothesis.limitations || []).map(
+                    (limitation, index) => (
+                      <li key={index}>{limitation}</li>
+                    )
+                  )}
+                </ul>
+              </div>
+            </article>
+          ))
+        )}
+      </div>
+
+      <div className="correlation-groups">
+        <h3>Incident Correlation Groups</h3>
+
+        {(investigation.investigation_groups || []).map(
+          (group, index) => (
+            <article className="correlation-card" key={index}>
+              <h4>Correlation Group {index + 1}</h4>
+
+              <p className="group-metadata">
+                Incident IDs: {(group.incident_ids || []).join(', ')}
+              </p>
+
+              <div className="group-services">
+                {(group.services || []).map((service) => (
+                  <span key={service}>{service}</span>
+                ))}
+              </div>
+
+              <div className="group-score">
+                Temporal Correlation Score:
+                <strong>{group.temporal_correlation_score}</strong>
+              </div>
+
+              <h4>Dependency Evidence</h4>
+
+              {!group.dependency_evidence?.length ? (
+                <p className="no-data">
+                  No dependency evidence recorded.
+                </p>
+              ) : (
+                group.dependency_evidence.map((evidence, evidenceIndex) => (
+                  <p className="group-evidence" key={evidenceIndex}>
+                    {evidence.service}
+                    <span> depends on </span>
+                    {evidence.depends_on}
+                  </p>
+                ))
+              )}
+            </article>
+          )
+        )}
+      </div>
+
+      <p className="root-cause-disclaimer">
+        Root-cause rankings are generated using dependency and temporal
+        heuristics. A high score does not establish causation or represent
+        a probability. Human investigation is required to confirm the cause.
+      </p>
+    </>
+  )}
+</section>
           </>
         )}
       </section>
