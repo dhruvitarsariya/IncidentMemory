@@ -24,6 +24,10 @@ function IncidentExplorer() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [updating, setUpdating] = useState(false)
+  const [history, setHistory] = useState(null)
+const [historyLoading, setHistoryLoading] = useState(false)
+const [historyError, setHistoryError] = useState('')
+const selectedIncidentId = selectedIncident?.id
 
   const fetchIncidents = useCallback(async () => {
     try {
@@ -64,6 +68,57 @@ const sorted = [...data.incidents].sort(
   useEffect(() => {
     fetchIncidents()
   }, [fetchIncidents])
+  // Load historical intelligence for the selected incident.
+useEffect(() => {
+  if (!selectedIncidentId) {
+    setHistory(null)
+    setHistoryError('')
+    setHistoryLoading(false)
+    return
+  }
+
+  let cancelled = false
+
+  async function fetchIncidentHistory() {
+    try {
+      setHistoryLoading(true)
+      setHistoryError('')
+      setHistory(null)
+
+      const response = await fetch(
+  `${API_BASE}/incidents/${selectedIncidentId}/history`
+)
+
+      if (!response.ok) {
+        throw new Error(
+          `Historical analysis failed: ${response.status}`
+        )
+      }
+
+      const data = await response.json()
+
+      if (!cancelled) {
+        setHistory(data)
+      }
+    } catch (err) {
+      if (!cancelled) {
+        setHistoryError(
+          err.message || 'Unable to retrieve historical incidents.'
+        )
+      }
+    } finally {
+      if (!cancelled) {
+        setHistoryLoading(false)
+      }
+    }
+  }
+
+  fetchIncidentHistory()
+
+  return () => {
+    cancelled = true
+  }
+}, [selectedIncidentId])
 
   const filteredIncidents = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -353,6 +408,132 @@ const sorted = [...data.incidents].sort(
                     Status transitions follow the backend lifecycle rules.
                   </p>
                 </div>
+                {/* Historical Incident Intelligence */}
+<div className="incident-history-section">
+  <div className="history-heading">
+    <div>
+      <span className="section-eyebrow">
+        HISTORICAL ANALYSIS
+      </span>
+      <h3>Historical Incident Intelligence</h3>
+    </div>
+
+    {history && (
+      <span className="history-count">
+        {history.historical_match_count} matches
+      </span>
+    )}
+  </div>
+
+  {historyLoading && (
+    <p className="incident-message">
+      Analyzing historical incidents...
+    </p>
+  )}
+
+  {historyError && (
+    <div className="incident-error">
+      {historyError}
+    </div>
+  )}
+
+  {!historyLoading && !historyError && history && (
+    <>
+      <div className="history-stats">
+        <div>
+          <span>Historical Matches</span>
+          <strong>{history.historical_match_count}</strong>
+        </div>
+
+        <div>
+          <span>Average Recurrence Interval</span>
+          <strong>
+            {history.average_recurrence_interval_minutes == null
+              ? 'N/A'
+              : `${Math.round(
+                  history.average_recurrence_interval_minutes * 10
+                ) / 10} min`}
+          </strong>
+        </div>
+      </div>
+
+      <div className="history-status-summary">
+        <h4>Historical Status Distribution</h4>
+
+        <div className="history-status-grid">
+          <div>
+            <span>Open</span>
+            <strong>
+              {history.historical_status_summary?.OPEN ?? 0}
+            </strong>
+          </div>
+
+          <div>
+            <span>Investigating</span>
+            <strong>
+              {history.historical_status_summary?.INVESTIGATING ?? 0}
+            </strong>
+          </div>
+
+          <div>
+            <span>Resolved</span>
+            <strong>
+              {history.historical_status_summary?.RESOLVED ?? 0}
+            </strong>
+          </div>
+        </div>
+      </div>
+
+      <div className="history-events">
+        <h4>Previous Matching Incidents</h4>
+
+        {!history.historical_incidents?.length ? (
+          <p className="incident-message">
+            No earlier matching incidents found for this service
+            and anomaly type.
+          </p>
+        ) : (
+          <div className="history-event-list">
+            {history.historical_incidents.map((incident) => (
+              <div
+                className="history-event-item"
+                key={incident.id}
+              >
+                <div>
+                  <strong>
+                    INC-{String(incident.id).padStart(4, '0')}
+                  </strong>
+                  <p>{incident.title}</p>
+                  <span>{formatDate(incident.detected_at)}</span>
+                </div>
+
+                <div className="history-event-meta">
+                  <span
+                    className={`severity-badge ${incident.severity?.toLowerCase()}`}
+                  >
+                    {incident.severity}
+                  </span>
+
+                  <span
+                    className={`status-text ${incident.status?.toLowerCase()}`}
+                  >
+                    {incident.status}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <p className="history-disclaimer">
+        Historical similarity identifies recurring patterns.
+        It does not establish causation or prove that incidents
+        share the same underlying cause.
+      </p>
+    </>
+  )}
+</div>
               </>
             )}
           </div>
