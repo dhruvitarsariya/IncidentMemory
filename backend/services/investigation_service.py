@@ -13,6 +13,9 @@ from backend.services.service_dependencies import (
 from backend.services.root_cause_analysis import (
     rank_root_cause_hypotheses
 )
+from backend.services.common_cause_analysis import (
+    analyze_shared_upstream_dependencies
+)
 
 
 def investigate_incidents(
@@ -36,12 +39,31 @@ def investigate_incidents(
     investigation_groups = []
     all_hypotheses = []
 
+    all_shared_dependencies = []
+
     for index, group in enumerate(groups):
         services = group.get("services", [])
 
         dependency_evidence = (
             dependency_result["dependency_analysis"][index]
             ["dependency_relationships"]
+        )
+
+        shared_dependency_result = (
+            analyze_shared_upstream_dependencies(
+                services=services,
+                db=db
+            )
+        )
+
+        shared_dependencies = (
+            shared_dependency_result[
+                "shared_upstream_dependencies"
+            ]
+        )
+
+        all_shared_dependencies.extend(
+            shared_dependencies
         )
 
         impacted_services = []
@@ -75,6 +97,7 @@ def investigate_incidents(
                 group.get("temporal_correlation_score")
             ),
             "dependency_evidence": dependency_evidence,
+            "shared_upstream_dependencies": shared_dependencies,
             "potential_impacted_services": impacted_services,
             "root_cause_hypotheses": hypotheses
         })
@@ -89,6 +112,12 @@ def investigate_incidents(
             dependency_result[
                 "groups_with_dependency_evidence"
             ]
+        ),
+        "total_shared_upstream_dependencies": (
+            len(all_shared_dependencies)
+        ),
+        "shared_upstream_dependencies": (
+            all_shared_dependencies
         ),
         "total_root_cause_hypotheses": len(all_hypotheses),
         "root_cause_hypotheses": all_hypotheses,

@@ -9,6 +9,7 @@ from backend.database import Base, engine
 from backend.models import log_model
 from backend.models import incident_model
 from backend.models import service_dependency_model
+from backend.models import alert_model
 
 # Import API routers
 from backend.api.logs import router as logs_router
@@ -16,6 +17,7 @@ from backend.api.analysis import router as analysis_router
 from backend.api.incidents import router as incidents_router
 from backend.api.correlation import router as correlation_router
 from backend.api.dependencies import router as dependencies_router
+from backend.api.alerts import router as alerts_router
 
 
 # Create database tables
@@ -46,6 +48,7 @@ app.include_router(analysis_router)
 app.include_router(incidents_router)
 app.include_router(correlation_router)
 app.include_router(dependencies_router)
+app.include_router(alerts_router)
 
 
 # Home route

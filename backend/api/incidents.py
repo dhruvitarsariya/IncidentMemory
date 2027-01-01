@@ -1,20 +1,26 @@
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import Literal
 
 from backend.database import SessionLocal
+from backend.models.incident_model import Incident
 from backend.services.anomaly_detection import detect_service_anomalies
 from backend.services.incident_service import create_incident
+from backend.services.alerting_service import evaluate_alert_rules
 from backend.services.incident_history_service import analyze_incident_history
-class IncidentStatusUpdate(BaseModel):
 
+
+class IncidentStatusUpdate(BaseModel):
     status: Literal[
         "OPEN",
         "INVESTIGATING",
         "RESOLVED"
     ]
+
 
 router = APIRouter()
 
@@ -35,8 +41,6 @@ def detect_and_create_incidents(
     threshold: float = 2.5,
     db: Session = Depends(get_db)
 ):
-
-    # Step 1: Run service-level anomaly detection
     analysis = detect_service_anomalies(
         db=db,
         threshold=threshold
@@ -45,14 +49,11 @@ def detect_and_create_incidents(
     created_incidents = []
     existing_incidents = []
 
-    # Step 2: Process each service
     for service_result in analysis["services"]:
 
-        # Skip services without detected anomalies
         if service_result["status"] != "ANOMALY_DETECTED":
             continue
 
-        # Step 3: Process detected anomalies
         for anomaly in service_result["anomalies"]:
 
             result = create_incident(
@@ -73,13 +74,30 @@ def detect_and_create_incidents(
                 detected_at=anomaly["hour"]
             )
 
-            # Step 4: Separate new and existing incidents
             if result["created"]:
+
+                incident = db.query(Incident).filter(
+                    Incident.id == result["incident_id"]
+                ).first()
+
+                if incident is None:
+                    raise HTTPException(
+                        status_code=500,
+                        detail="Created incident could not be retrieved"
+                    )
+
+                alert_result = evaluate_alert_rules(
+                    db=db,
+                    incident=incident
+                )
+
+                result["alert_evaluation"] = alert_result
+
                 created_incidents.append(result)
+
             else:
                 existing_incidents.append(result)
 
-    # Step 5: Return final result
     return {
         "message": "Incident detection process completed",
         "total_services_analyzed": analysis["total_services_analyzed"],
@@ -93,8 +111,6 @@ def detect_and_create_incidents(
 # Retrieve all incidents
 @router.get("/incidents")
 def get_incidents(db: Session = Depends(get_db)):
-
-    from backend.models.incident_model import Incident
 
     incidents = (
         db.query(Incident)
@@ -114,6 +130,14 @@ def get_incidents(db: Session = Depends(get_db)):
                 "description": incident.description,
                 "detected_at": incident.detected_at.isoformat(),
                 "status": incident.status,
+                "acknowledged_at": (
+                    incident.acknowledged_at.isoformat()
+                    if incident.acknowledged_at else None
+                ),
+                "resolved_at": (
+                    incident.resolved_at.isoformat()
+                    if incident.resolved_at else None
+                ),
                 "observed_value": incident.observed_value,
                 "baseline_value": incident.baseline_value,
                 "z_score": incident.z_score
@@ -121,6 +145,8 @@ def get_incidents(db: Session = Depends(get_db)):
             for incident in incidents
         ]
     }
+
+
 # Update incident status
 @router.patch("/incidents/{incident_id}/status")
 def update_incident_status(
@@ -129,9 +155,6 @@ def update_incident_status(
     db: Session = Depends(get_db)
 ):
 
-    from backend.models.incident_model import Incident
-
-    # Step 1: Find the incident
     incident = db.query(Incident).filter(
         Incident.id == incident_id
     ).first()
@@ -142,41 +165,56 @@ def update_incident_status(
             detail="Incident not found"
         )
 
-    # Step 2: Define allowed transitions
     allowed_transitions = {
-        "OPEN": ["INVESTIGATING"],
-        "INVESTIGATING": ["RESOLVED"],
-        "RESOLVED": ["OPEN"]
+        "OPEN": "INVESTIGATING",
+        "INVESTIGATING": "RESOLVED",
+        "RESOLVED": "OPEN"
     }
 
-    current_status = incident.status
-    new_status = update.status
+    previous_status = incident.status
 
-    # Step 3: Validate transition
-    if new_status not in allowed_transitions[current_status]:
-
+    if allowed_transitions.get(previous_status) != update.status:
         raise HTTPException(
             status_code=409,
             detail=(
-                f"Cannot change incident status "
-                f"from {current_status} to {new_status}"
+                f"Invalid status transition: "
+                f"{previous_status} to {update.status}"
             )
         )
 
-    # Step 4: Update incident
-    incident.status = new_status
+    now = datetime.now(timezone.utc)
+
+    if previous_status == "OPEN" and update.status == "INVESTIGATING":
+        incident.acknowledged_at = now
+
+    elif previous_status == "INVESTIGATING" and update.status == "RESOLVED":
+        incident.resolved_at = now
+
+    elif previous_status == "RESOLVED" and update.status == "OPEN":
+        incident.acknowledged_at = None
+        incident.resolved_at = None
+
+    incident.status = update.status
 
     db.commit()
     db.refresh(incident)
 
-    # Step 5: Return updated incident
     return {
         "message": "Incident status updated successfully",
         "incident_id": incident.id,
-        "service": incident.service,
-        "previous_status": current_status,
-        "current_status": incident.status
+        "previous_status": previous_status,
+        "current_status": incident.status,
+        "acknowledged_at": (
+            incident.acknowledged_at.isoformat()
+            if incident.acknowledged_at else None
+        ),
+        "resolved_at": (
+            incident.resolved_at.isoformat()
+            if incident.resolved_at else None
+        )
     }
+
+
 # Retrieve historical incident analysis
 @router.get("/incidents/{incident_id}/history")
 def get_incident_history(

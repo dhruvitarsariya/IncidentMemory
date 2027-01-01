@@ -265,7 +265,9 @@ def test_multiple_incidents_select_closest_pair(db_session):
     assert hypothesis["candidate_incident_id"] == inventory_second.id
     assert hypothesis["affected_incident_id"] == payment.id
     assert hypothesis["time_difference_minutes"] == -5
-    assert hypothesis["candidate_score"] == 30
+    assert hypothesis["scoring_breakdown"]["temporal_score"] == 5
+    assert hypothesis["scoring_breakdown"]["proximity_score"] == 5
+    assert hypothesis["candidate_score"] == 60
 
 def test_simultaneous_incidents_do_not_support_causation(db_session):
 
@@ -444,3 +446,167 @@ def test_equal_score_hypotheses_have_deterministic_order(db_session):
         hypothesis["rank"]
         for hypothesis in equal_score_hypotheses
     )
+
+def test_multiple_incident_pairs_aggregate_temporal_evidence(
+    db_session
+):
+    candidate1 = add_incident(
+        db_session,
+        "correlation-test-database-service",
+        "DATABASE_FAILURE",
+        "2027-01-01 10:00:00"
+    )
+    candidate2 = add_incident(
+        db_session,
+        "correlation-test-database-service",
+        "DATABASE_FAILURE",
+        "2027-01-01 10:10:00"
+    )
+    affected1 = add_incident(
+        db_session,
+        "correlation-test-inventory-service",
+        "SERVICE_FAILURE",
+        "2027-01-01 10:05:00"
+    )
+    affected2 = add_incident(
+        db_session,
+        "correlation-test-inventory-service",
+        "SERVICE_FAILURE",
+        "2027-01-01 10:15:00"
+    )
+
+    result = rank_root_cause_hypotheses(
+        db=db_session,
+        correlation_group={
+            "incident_ids": [
+                candidate1.id,
+                candidate2.id,
+                affected1.id,
+                affected2.id
+            ]
+        }
+    )
+
+    hypothesis = next(
+        item for item in result["hypotheses"]
+        if item["candidate_service"]
+        == "correlation-test-database-service"
+        and item["affected_service"]
+        == "correlation-test-inventory-service"
+    )
+
+    assert hypothesis["incident_pair_evidence"] == {
+        "total_pairs": 4,
+        "supporting": 3,
+        "contradicting": 1,
+        "simultaneous": 0
+    }
+
+
+def test_simultaneous_incident_pairs_are_counted(
+    db_session
+):
+    candidate1 = add_incident(
+        db_session,
+        "correlation-test-database-service",
+        "DATABASE_FAILURE",
+        "2027-01-01 10:00:00"
+    )
+    candidate2 = add_incident(
+        db_session,
+        "correlation-test-database-service",
+        "DATABASE_FAILURE",
+        "2027-01-01 10:10:00"
+    )
+    affected1 = add_incident(
+        db_session,
+        "correlation-test-inventory-service",
+        "SERVICE_FAILURE",
+        "2027-01-01 10:00:00"
+    )
+    affected2 = add_incident(
+        db_session,
+        "correlation-test-inventory-service",
+        "SERVICE_FAILURE",
+        "2027-01-01 10:15:00"
+    )
+
+    result = rank_root_cause_hypotheses(
+        db=db_session,
+        correlation_group={
+            "incident_ids": [
+                candidate1.id,
+                candidate2.id,
+                affected1.id,
+                affected2.id
+            ]
+        }
+    )
+
+    hypothesis = next(
+        item for item in result["hypotheses"]
+        if item["candidate_service"]
+        == "correlation-test-database-service"
+        and item["affected_service"]
+        == "correlation-test-inventory-service"
+    )
+
+    assert hypothesis["incident_pair_evidence"] == {
+        "total_pairs": 4,
+        "supporting": 2,
+        "contradicting": 1,
+        "simultaneous": 1
+    }
+
+
+def test_aggregate_temporal_evidence_affects_candidate_score(
+    db_session
+):
+    candidate1 = add_incident(
+        db_session,
+        "correlation-test-database-service",
+        "DATABASE_FAILURE",
+        "2027-01-01 10:00:00"
+    )
+    candidate2 = add_incident(
+        db_session,
+        "correlation-test-database-service",
+        "DATABASE_FAILURE",
+        "2027-01-01 10:10:00"
+    )
+    affected1 = add_incident(
+        db_session,
+        "correlation-test-inventory-service",
+        "SERVICE_FAILURE",
+        "2027-01-01 10:05:00"
+    )
+    affected2 = add_incident(
+        db_session,
+        "correlation-test-inventory-service",
+        "SERVICE_FAILURE",
+        "2027-01-01 10:15:00"
+    )
+
+    result = rank_root_cause_hypotheses(
+        db=db_session,
+        correlation_group={
+            "incident_ids": [
+                candidate1.id,
+                candidate2.id,
+                affected1.id,
+                affected2.id
+            ]
+        }
+    )
+
+    hypothesis = next(
+        item for item in result["hypotheses"]
+        if item["candidate_service"]
+        == "correlation-test-database-service"
+        and item["affected_service"]
+        == "correlation-test-inventory-service"
+    )
+
+    assert hypothesis["scoring_breakdown"]["temporal_score"] == 17.5
+    assert hypothesis["scoring_breakdown"]["proximity_score"] == 12.5
+    assert hypothesis["candidate_score"] == 80

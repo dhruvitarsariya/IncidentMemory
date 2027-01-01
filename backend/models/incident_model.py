@@ -33,6 +33,16 @@ class Incident(Base):
         nullable=False
     )
 
+    acknowledged_at = Column(
+        DateTime,
+        nullable=True
+    )
+
+    resolved_at = Column(
+        DateTime,
+        nullable=True
+    )
+
     observed_value = Column(Float, nullable=True)
 
     baseline_value = Column(Float, nullable=True)

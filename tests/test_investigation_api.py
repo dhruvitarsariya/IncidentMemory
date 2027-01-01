@@ -31,6 +31,7 @@ def test_environment():
         autoflush=False,
         bind=test_engine
     )
+
     db = TestingSessionLocal()
 
     try:
@@ -57,6 +58,7 @@ def test_environment():
 
     finally:
         db.close()
+
     def override_get_db():
         db = TestingSessionLocal()
         try:
@@ -147,8 +149,29 @@ def test_investigation_finds_correlation_and_dependency(
     assert result["groups_with_dependency_evidence"] == 1
     assert result["root_cause_confirmed"] is False
 
+    # Shared upstream dependency assertions
+    assert result["total_shared_upstream_dependencies"] == 1
+
+    shared = result["shared_upstream_dependencies"][0]
+
+    assert shared["dependency"] == (
+        "correlation-test-database-service"
+    )
+
+    assert shared["affected_services"] == [
+        "correlation-test-inventory-service",
+        "correlation-test-payment-service"
+    ]
+
+    assert shared["affected_service_count"] == 2
+
     group = result["investigation_groups"][0]
 
+    assert group["shared_upstream_dependencies"] == (
+        result["shared_upstream_dependencies"]
+    )
+
+    # Correlation and dependency assertions
     assert len(group["incident_ids"]) == 3
     assert len(group["dependency_evidence"]) == 1
 
@@ -160,6 +183,7 @@ def test_investigation_finds_correlation_and_dependency(
         "correlation-test-inventory-service"
     )
 
+    # Root cause assertions
     assert result["total_root_cause_hypotheses"] == 1
 
     hypothesis = group["root_cause_hypotheses"][0]

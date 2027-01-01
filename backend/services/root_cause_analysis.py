@@ -27,7 +27,10 @@ def rank_root_cause_hypotheses(
     incidents = (
         db.query(Incident)
         .filter(Incident.id.in_(incident_ids))
-        .order_by(Incident.detected_at)
+        .order_by(
+            Incident.detected_at,
+            Incident.id
+        )
         .all()
     )
 
@@ -38,7 +41,7 @@ def rank_root_cause_hypotheses(
             incident.service, []
         ).append(incident)
 
-    services = list(incidents_by_service.keys())
+    services = sorted(incidents_by_service.keys())
     hypotheses = []
 
     for candidate_service in services:
@@ -68,6 +71,39 @@ def rank_root_cause_hypotheses(
                 for candidate in candidate_incidents
                 for affected in affected_incidents
             ]
+
+            evidence_counts = {
+                "supporting": 0,
+                "contradicting": 0,
+                "simultaneous": 0
+            }
+
+            # Calculate temporal evidence for every incident pair.
+            total_proximity_score = 0
+
+            for candidate, affected in incident_pairs:
+
+                pair_time_difference = (
+                    affected.detected_at
+                    - candidate.detected_at
+                ).total_seconds() / 60
+
+                if pair_time_difference > 0:
+                    evidence_counts["supporting"] += 1
+
+                    if pair_time_difference <= 5:
+                        total_proximity_score += 20
+
+                    elif pair_time_difference <= 15:
+                        total_proximity_score += 10
+
+                elif pair_time_difference < 0:
+                    evidence_counts["contradicting"] += 1
+
+                else:
+                    evidence_counts["simultaneous"] += 1
+
+            # Select a representative pair for display.
             candidate_incident, affected_incident = min(
                 incident_pairs,
                 key=lambda pair: (
@@ -77,7 +113,10 @@ def rank_root_cause_hypotheses(
                             - pair[0].detected_at
                         ).total_seconds()
                     ),
-                    0 if pair[1].detected_at >= pair[0].detected_at else 1,
+                    0 if (
+                        pair[1].detected_at
+                        >= pair[0].detected_at
+                    ) else 1,
                     pair[0].detected_at,
                     pair[0].id,
                     pair[1].id
@@ -89,36 +128,41 @@ def rank_root_cause_hypotheses(
                 - candidate_incident.detected_at
             ).total_seconds() / 60
 
-            absolute_time_difference = abs(time_difference)
+            absolute_time_difference = abs(
+                time_difference
+            )
 
             if impact["impact_type"] == "DIRECT":
                 dependency_score = 50
             else:
                 dependency_score = 40
 
+            # Aggregate temporal score across all pairs.
+            total_pairs = len(incident_pairs)
 
+            temporal_score = round(
+                (
+                    30 * evidence_counts["supporting"]
+                    - 20 * evidence_counts["contradicting"]
+                ) / total_pairs,
+                2
+            )
 
+            # Average proximity score across all pairs.
+            proximity_score = round(
+                total_proximity_score / total_pairs,
+                2
+            )
+
+            # Representative pair assessment is for display.
             if time_difference > 0:
-                temporal_score = 30
                 temporal_assessment = "SUPPORTING"
 
             elif time_difference < 0:
-                temporal_score = -20
                 temporal_assessment = "CONTRADICTING"
 
             else:
-                temporal_score = 0
                 temporal_assessment = "SIMULTANEOUS"
-
-            proximity_score = 0
-
-            if temporal_assessment == "SUPPORTING":
-                if absolute_time_difference <= 5:
-                    proximity_score = 20
-                elif absolute_time_difference <= 15:
-                    proximity_score = 10
-
-
 
             final_score = max(
                 0,
@@ -145,32 +189,47 @@ def rank_root_cause_hypotheses(
                     "an indirect dependency path."
                 )
 
-
-
             if temporal_assessment == "SUPPORTING":
                 supporting_evidence.append(
-                    "The candidate incident was detected "
-                    "before the affected service incident."
+                    "The representative candidate incident was "
+                    "detected before the affected service incident."
                 )
 
             elif temporal_assessment == "CONTRADICTING":
                 limitations.append(
-                    "The candidate incident was detected "
-                    "after the affected service incident."
+                    "The representative candidate incident was "
+                    "detected after the affected service incident."
                 )
 
             else:
                 limitations.append(
-                    "Both incidents have identical detection timestamps, "
-                    "so their temporal order cannot be established."
+                    "The representative incidents have identical "
+                    "detection timestamps, so their temporal order "
+                    "cannot be established."
                 )
-
-
 
             if absolute_time_difference > 15:
                 limitations.append(
-                    "The incident timestamps are more than "
-                    "15 minutes apart."
+                    "The representative incident timestamps are "
+                    "more than 15 minutes apart."
+                )
+
+            supporting_evidence.append(
+                f"{evidence_counts['supporting']} of "
+                f"{total_pairs} incident pairs have supporting "
+                "temporal order."
+            )
+
+            if evidence_counts["contradicting"] > 0:
+                limitations.append(
+                    f"{evidence_counts['contradicting']} incident "
+                    "pairs have contradicting temporal order."
+                )
+
+            if evidence_counts["simultaneous"] > 0:
+                limitations.append(
+                    f"{evidence_counts['simultaneous']} incident "
+                    "pairs have simultaneous detection timestamps."
                 )
 
             hypotheses.append({
@@ -187,6 +246,12 @@ def rank_root_cause_hypotheses(
                 "time_difference_minutes": round(
                     time_difference, 2
                 ),
+                "incident_pair_evidence": {
+                    "total_pairs": total_pairs,
+                    "supporting": evidence_counts["supporting"],
+                    "contradicting": evidence_counts["contradicting"],
+                    "simultaneous": evidence_counts["simultaneous"]
+                },
                 "scoring_breakdown": {
                     "dependency_score": dependency_score,
                     "temporal_score": temporal_score,
@@ -196,7 +261,8 @@ def rank_root_cause_hypotheses(
                 "supporting_evidence": supporting_evidence,
                 "limitations": limitations
             })
-        hypotheses.sort(
+
+    hypotheses.sort(
         key=lambda item: (
             -item["candidate_score"],
             item["candidate_service"],
@@ -205,6 +271,7 @@ def rank_root_cause_hypotheses(
             item["affected_incident_id"]
         )
     )
+
     for index, hypothesis in enumerate(hypotheses, start=1):
         hypothesis["rank"] = index
 
