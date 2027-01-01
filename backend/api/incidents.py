@@ -7,6 +7,7 @@ from typing import Literal
 from backend.database import SessionLocal
 from backend.services.anomaly_detection import detect_service_anomalies
 from backend.services.incident_service import create_incident
+from backend.services.incident_history_service import analyze_incident_history
 class IncidentStatusUpdate(BaseModel):
 
     status: Literal[
@@ -176,3 +177,22 @@ def update_incident_status(
         "previous_status": current_status,
         "current_status": incident.status
     }
+# Retrieve historical incident analysis
+@router.get("/incidents/{incident_id}/history")
+def get_incident_history(
+    incident_id: int,
+    db: Session = Depends(get_db)
+):
+
+    result = analyze_incident_history(
+        db=db,
+        incident_id=incident_id
+    )
+
+    if result is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Incident not found"
+        )
+
+    return result
