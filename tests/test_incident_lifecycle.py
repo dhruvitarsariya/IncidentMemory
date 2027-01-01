@@ -15,7 +15,7 @@ from backend.models.incident_model import Incident
 
 
 @pytest.fixture
-def test_environment():
+def test_environment(authenticate_client):
 
     test_engine = create_engine(
         "sqlite://",
@@ -41,6 +41,7 @@ def test_environment():
     app.dependency_overrides[get_db] = override_get_db
 
     client = TestClient(app)
+    authenticate_client(client)
 
     db = TestingSessionLocal()
 

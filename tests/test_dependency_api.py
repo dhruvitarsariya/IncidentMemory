@@ -12,7 +12,7 @@ from backend.api.dependencies import get_db
 
 
 @pytest.fixture
-def client():
+def client(authenticate_client):
 
     test_engine = create_engine(
         "sqlite://",
@@ -39,6 +39,7 @@ def client():
 
     try:
         with TestClient(app) as test_client:
+            authenticate_client(test_client)
             yield test_client
 
     finally:

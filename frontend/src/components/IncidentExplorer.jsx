@@ -1,7 +1,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { apiFetch } from '../api'
 
-const API_BASE = 'http://127.0.0.1:8000'
 
 function formatDate(value) {
   if (!value) return 'Unknown time'
@@ -34,7 +34,7 @@ const selectedIncidentId = selectedIncident?.id
       setLoading(true)
       setError('')
 
-      const response = await fetch(`${API_BASE}/incidents`)
+      const response = await apiFetch(`/incidents`)
 
       if (!response.ok) {
         throw new Error('Unable to retrieve incidents.')
@@ -85,8 +85,8 @@ useEffect(() => {
       setHistoryError('')
       setHistory(null)
 
-      const response = await fetch(
-  `${API_BASE}/incidents/${selectedIncidentId}/history`
+      const response = await apiFetch(
+  `/incidents/${selectedIncidentId}/history`
 )
 
       if (!response.ok) {
@@ -158,8 +158,8 @@ useEffect(() => {
       setUpdating(true)
       setError('')
 
-      const response = await fetch(
-        `${API_BASE}/incidents/${selectedIncident.id}/status`,
+      const response = await apiFetch(
+        `/incidents/${selectedIncident.id}/status`,
         {
           method: 'PATCH',
           headers: {

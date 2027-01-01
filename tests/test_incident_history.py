@@ -14,7 +14,7 @@ from backend.models.incident_model import Incident
 
 
 @pytest.fixture
-def client():
+def client(authenticate_client):
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -39,7 +39,8 @@ def client():
     app.dependency_overrides[get_db] = override_get_db
 
     with TestClient(app) as test_client:
-        yield test_client, TestingSessionLocal
+            authenticate_client(test_client)
+    yield test_client, TestingSessionLocal
 
     app.dependency_overrides.pop(get_db, None)
     Base.metadata.drop_all(bind=engine)

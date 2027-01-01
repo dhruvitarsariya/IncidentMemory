@@ -8,3 +8,5 @@ pytest
 python-dotenv
 httpx2
 alembic
+pwdlib[argon2]
+itsdangerous

@@ -2027,3 +2027,31 @@
     align-items: flex-start;
   }
 }
+/* Authentication header actions */
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.logout-button {
+  padding: 9px 16px;
+  border: 1px solid #334155;
+  border-radius: 7px;
+  background: #172338;
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.logout-button:hover {
+  background: #26364d;
+  border-color: #64748b;
+}
+
+.logout-button:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 3px;
+}

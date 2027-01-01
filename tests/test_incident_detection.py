@@ -16,7 +16,7 @@ from backend.api.alerts import get_db as get_alert_db
 
 
 @pytest.fixture
-def client():
+def client(authenticate_client):
     engine = create_engine(
         "sqlite://",
         connect_args={"check_same_thread": False},
@@ -42,7 +42,8 @@ def client():
     app.dependency_overrides[get_alert_db] = override_get_db
 
     with TestClient(app) as test_client:
-        yield test_client
+         authenticate_client(test_client)
+    yield test_client
 
     app.dependency_overrides.clear()
     Base.metadata.drop_all(bind=engine)

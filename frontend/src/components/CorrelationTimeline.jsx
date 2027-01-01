@@ -1,7 +1,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
+import { apiFetch } from '../api'
 
-const API_BASE = 'http://127.0.0.1:8000'
 
 function formatTime(value) {
   if (!value) return 'Unknown time'
@@ -26,8 +26,8 @@ function CorrelationTimeline() {
 
       const [investigationResponse, incidentsResponse] =
         await Promise.all([
-          fetch(`${API_BASE}/investigation/analyze`),
-          fetch(`${API_BASE}/incidents`),
+          apiFetch(`/investigation/analyze`),
+          apiFetch(`/incidents`),
         ])
 
       if (!investigationResponse.ok || !incidentsResponse.ok) {

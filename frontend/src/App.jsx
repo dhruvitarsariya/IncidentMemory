@@ -4,10 +4,15 @@ import DependencyGraph from './components/DependencyGraph'
 import IncidentExplorer from './components/IncidentExplorer'
 import CorrelationTimeline from './components/CorrelationTimeline'
 import './App.css'
+import { apiFetch, getSession, logout } from './api'
+import Login from './components/Login'
 
-const API_URL = 'http://127.0.0.1:8000'
 
 function App() {
+  const [authLoading, setAuthLoading] = useState(true)
+  const [authenticated, setAuthenticated] = useState(false)
+  const [authError, setAuthError] = useState('')
+
   const [graph, setGraph] = useState(null)
   const [selectedNode, setSelectedNode] = useState(null)
   const [dependencies, setDependencies] = useState([])
@@ -21,6 +26,35 @@ function App() {
 const [investigationLoading, setInvestigationLoading] = useState(true)
 const [investigationError, setInvestigationError] = useState(null)
 const serviceRequestId = useRef(0)
+  // Restore the existing login session when the app loads.
+  useEffect(() => {
+    let active = true
+
+    async function checkSession() {
+      try {
+        await getSession()
+
+        if (active) {
+          setAuthenticated(true)
+          setAuthError('')
+        }
+      } catch {
+        if (active) {
+          setAuthenticated(false)
+        }
+      } finally {
+        if (active) {
+          setAuthLoading(false)
+        }
+      }
+    }
+
+    checkSession()
+
+    return () => {
+      active = false
+    }
+  }, [])
 
   // Load infrastructure graph.
   useEffect(() => {
@@ -29,7 +63,7 @@ const serviceRequestId = useRef(0)
         setLoading(true)
         setError(null)
 
-        const response = await fetch(`${API_URL}/dependencies/graph`)
+        const response = await apiFetch(`/dependencies/graph`)
 
         if (!response.ok) {
           throw new Error(`API request failed: ${response.status}`)
@@ -51,16 +85,17 @@ setBackendConnected(true)
       }
     }
 
-    fetchGraph()
-  }, [])
+      if (authenticated) {
+      fetchGraph()
+    }
+  }, [authenticated])
   // Load incident correlation and root-cause investigation.
 const fetchRootCauseInvestigation = useCallback(async () => {
   try {
     setInvestigationLoading(true)
     setInvestigationError(null)
 
-    const response = await fetch(
-      `${API_URL}/investigation/analyze`
+    const response = await apiFetch(`/investigation/analyze`
     )
 
     if (!response.ok) {
@@ -80,11 +115,14 @@ const fetchRootCauseInvestigation = useCallback(async () => {
 }, [])
 
 useEffect(() => {
-  fetchRootCauseInvestigation()
-}, [fetchRootCauseInvestigation])
+  if (authenticated) {
+    fetchRootCauseInvestigation()
+  }
+}, [authenticated, fetchRootCauseInvestigation])
 
   // Load dependency and impact information for the selected service.
   const fetchServiceInvestigation = useCallback(async (serviceName) => {
+    if (!authenticated) return
     if (!serviceName) return
 
     // Give this request a unique ID.
@@ -97,9 +135,8 @@ useEffect(() => {
       setImpact([])
 
       const [dependencyResponse, impactResponse] = await Promise.all([
-        fetch(`${API_URL}/dependencies/`),
-        fetch(
-          `${API_URL}/services/${encodeURIComponent(serviceName)}/impact`
+        apiFetch(`/dependencies/`),
+        apiFetch(`/services/${encodeURIComponent(serviceName)}/impact`
         ),
       ])
 
@@ -135,14 +172,27 @@ useEffect(() => {
         setImpactLoading(false)
       }
     }
-  }, [])
+  }, [authenticated])
 
 
   const handleNodeSelect = useCallback((node) => {
     setSelectedNode(node)
     fetchServiceInvestigation(node.id)
   }, [fetchServiceInvestigation])
+    async function handleLogout() {
+    try {
+      await logout()
+      setAuthenticated(false)
+      setAuthError('')
+    } catch (err) {
+      setAuthError(err.message || 'Logout failed.')
+    }
+  }
 
+  function handleLoginSuccess() {
+    setAuthenticated(true)
+    setAuthError('')
+  }
   const directDependencies = selectedNode
     ? dependencies.filter(
         (item) => item.service === selectedNode.id
@@ -156,7 +206,19 @@ useEffect(() => {
   const indirectImpacts = impact.filter(
     (item) => item.impact_type === 'INDIRECT'
   )
+    if (authLoading) {
+    return (
+      <main className="app">
+        <div className="message-panel">
+          Checking authentication...
+        </div>
+      </main>
+    )
+  }
 
+  if (!authenticated) {
+    return <Login onLogin={handleLoginSuccess} />
+  }
   return (
     <main className="app">
       <header className="topbar">
@@ -168,9 +230,18 @@ useEffect(() => {
           </div>
         </div>
 
-        <div className={`connection-status ${backendConnected ? 'connected' : 'disconnected'}`}>
-  <span className="status-dot"></span>
-  {backendConnected ? 'Backend Connected' : 'Backend Disconnected'}
+        <div className="header-actions">
+  <div className={`connection-status ${backendConnected ? 'connected' : 'disconnected'}`}>
+    <span className="status-dot"></span>
+    {backendConnected ? 'Backend Connected' : 'Backend Disconnected'}
+  </div>
+
+  <button
+    className="logout-button"
+    onClick={handleLogout}
+  >
+    Logout
+  </button>
 </div>
       </header>
 

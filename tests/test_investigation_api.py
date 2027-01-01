@@ -16,7 +16,7 @@ from backend.models.service_dependency_model import ServiceDependency
 
 
 @pytest.fixture
-def test_environment():
+def test_environment(authenticate_client):
 
     test_engine = create_engine(
         "sqlite://",
@@ -70,6 +70,7 @@ def test_environment():
 
     try:
         with TestClient(app) as client:
+            authenticate_client(client)
             yield client, TestingSessionLocal
 
     finally:
