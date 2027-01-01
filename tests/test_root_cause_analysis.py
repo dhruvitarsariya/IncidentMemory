@@ -378,3 +378,69 @@ def test_equal_timestamp_candidates_use_lower_incident_id(db_session):
     assert hypothesis["candidate_incident_id"] == inventory_first.id
     assert hypothesis["affected_incident_id"] == payment.id
     assert hypothesis["time_difference_minutes"] == 0
+
+
+def test_equal_score_hypotheses_have_deterministic_order(db_session):
+    database = add_incident(
+        db_session,
+        "correlation-test-database-service",
+        "DATABASE_FAILURE",
+        "2026-12-29 09:55:00"
+    )
+
+    inventory = add_incident(
+        db_session,
+        "correlation-test-inventory-service",
+        "DATABASE_TIMEOUT",
+        "2026-12-29 09:50:00"
+    )
+
+    payment = add_incident(
+        db_session,
+        "correlation-test-payment-service",
+        "PAYMENT_FAILURE",
+        "2026-12-29 10:00:00"
+    )
+
+    result = rank_root_cause_hypotheses(
+        db=db_session,
+        correlation_group={
+            "incident_ids": [
+                database.id,
+                inventory.id,
+                payment.id
+            ]
+        }
+    )
+
+    hypotheses = result["hypotheses"]
+
+    equal_score_hypotheses = [
+        hypothesis
+        for hypothesis in hypotheses
+        if hypothesis["affected_service"]
+        == "correlation-test-payment-service"
+    ]
+
+    assert len(equal_score_hypotheses) == 2
+
+    assert (
+        equal_score_hypotheses[0]["candidate_score"]
+        == equal_score_hypotheses[1]["candidate_score"]
+    )
+
+    assert [
+        hypothesis["candidate_service"]
+        for hypothesis in equal_score_hypotheses
+    ] == [
+        "correlation-test-database-service",
+        "correlation-test-inventory-service"
+    ]
+
+    assert [
+        hypothesis["rank"]
+        for hypothesis in equal_score_hypotheses
+    ] == sorted(
+        hypothesis["rank"]
+        for hypothesis in equal_score_hypotheses
+    )
