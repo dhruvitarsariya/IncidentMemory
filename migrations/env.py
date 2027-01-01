@@ -10,10 +10,12 @@ from backend.models import log_model
 from backend.models import incident_model
 from backend.models import service_dependency_model
 from backend.models import alert_model
+from backend.database import DATABASE_URL
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
 config = context.config
+config.set_main_option("sqlalchemy.url", DATABASE_URL.replace("%", "%%"))
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.

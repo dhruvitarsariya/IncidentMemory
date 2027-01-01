@@ -1,4 +1,5 @@
 
+import os
 from datetime import datetime, timezone
 
 from fastapi import FastAPI, Depends
@@ -7,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.database import Base, engine
 from backend.auth import require_authenticated_session
 
-# Import models before creating database tables
+# Import models
 from backend.models import log_model
 from backend.models import incident_model
 from backend.models import service_dependency_model
@@ -23,10 +24,6 @@ from backend.api.alerts import router as alerts_router
 from backend.api.auth import router as auth_router
 
 
-# Create database tables
-Base.metadata.create_all(bind=engine)
-
-
 # Create FastAPI application
 app = FastAPI(
     title="IncidentMemory API",
@@ -36,15 +33,33 @@ app = FastAPI(
 
 
 # Configure CORS
+allowed_origins = os.getenv(
+    "FRONTEND_ORIGINS",
+    "http://localhost:5173,http://127.0.0.1:5173",
+).split(",")
+
+allowed_origins = [
+    origin.strip().rstrip("/")
+    for origin in allowed_origins
+    if origin.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173"
-    ],
+    allow_origins=allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=[
+        "GET",
+        "POST",
+        "PUT",
+        "PATCH",
+        "DELETE",
+        "OPTIONS",
+    ],
+    allow_headers=[
+        "Content-Type",
+        "X-CSRF-Token",
+    ],
 )
 
 
@@ -88,21 +103,18 @@ app.include_router(
 )
 
 
-# Public home route
-@app.get("/")
-def home():
-    return {
-        "project": "IncidentMemory",
-        "message": "IncidentMemory API is running",
-        "version": "0.1.0"
-    }
-
-
-# Public health-check route
+# Public health endpoint
 @app.get("/health")
 def health_check():
     return {
         "status": "healthy",
-        "service": "IncidentMemory API",
         "timestamp": datetime.now(timezone.utc).isoformat()
+    }
+
+
+# Public home endpoint
+@app.get("/")
+def home():
+    return {
+        "message": "IncidentMemory API is running"
     }

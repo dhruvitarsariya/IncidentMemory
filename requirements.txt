@@ -10,3 +10,4 @@ httpx2
 alembic
 pwdlib[argon2]
 itsdangerous
+psycopg[binary]

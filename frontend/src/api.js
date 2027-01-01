@@ -1,5 +1,14 @@
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000'
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL
+
+if (!API_BASE_URL && import.meta.env.PROD) {
+  throw new Error(
+    'VITE_API_BASE_URL must be configured for production.'
+  )
+}
+
+const API_URL = API_BASE_URL || 'http://localhost:8000'
+
 
 let csrfToken = null
 
@@ -19,7 +28,7 @@ export async function apiFetch(path, options = {}) {
     headers.set('X-CSRF-Token', csrfToken)
   }
 
-  return fetch(`${API_BASE_URL}${path}`, {
+  return fetch(`${API_URL}${path}`, {
     ...options,
     method,
     headers,
